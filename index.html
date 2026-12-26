@@ -577,7 +577,7 @@ footer a{font-weight:700}
       <div class="field">
         <label for="editor-pass">Owner passcode</label>
         <input type="password" id="editor-pass" autocomplete="current-password" placeholder="Enter passcode">
-        <p class="hint">Use the OWNER_PASS you set in Cloudflare. Unlock tries to verify it with the publish server right away; if the server can&rsquo;t be reached here, it is verified when you hit Publish. Kept only for this browser session, never stored in the site code.</p>
+        <p class="hint">Use the OWNER_PASS you set in Cloudflare. It is checked with the publish server before the editor opens &mdash; a wrong passcode stays locked, with no fallback. Unlock only works from <strong>sidbuilds.pages.dev</strong> in your browser, not from the Muse preview or other sites. Kept only for this browser session, never stored in the site code.</p>
       </div>
       <div class="btn-row"><button class="btn primary" id="editor-unlock" type="button">Unlock editor</button></div>
       <p class="editor-status" id="gate-status" aria-live="polite"></p>
@@ -632,7 +632,7 @@ footer a{font-weight:700}
             <input type="password" id="editor-newpass" autocomplete="current-password" placeholder="Re-enter if Publish says wrong passcode">
             <button class="btn" id="editor-setpass" type="button">Use this</button>
           </div>
-          <p class="hint">Kept only until this browser tab session ends. To change the real passcode, update OWNER_PASS in Cloudflare.</p>
+          <p class="hint">Verified with the publish server before it is kept, and only until this browser tab session ends. To change the real passcode, update OWNER_PASS in Cloudflare.</p>
         </div>
         <div class="btn-row">
           <button class="btn" id="editor-lock" type="button">Lock editor</button>
@@ -756,7 +756,7 @@ footer a{font-weight:700}
     headline: "FullStack Developer | JavaScript | React | Angular | Java",
     openToWork: true,
     badge: "Open to work — recruiters",
-    contactLine: "I\u2019m open to full-stack roles — on-site, hybrid or remote. The fastest way to reach me is email or LinkedIn.",
+    contactLine: "I’m open to full-stack roles — on-site, hybrid or remote. The fastest way to reach me is email or LinkedIn.",
     lede: "I joined **Renault Group** as a Graduate Engineer Trainee in November 2024, working on frontend development. After my promotion to Engineer in November 2025, I now work as a **Full Stack Developer**. Outside work, I ship small products of my own — a habit planner, a quotation tool for retailers, and a GitHub-history game — all live below.",
     location: "Chengalpattu / Mahindra World City, Chennai, Tamil Nadu",
     skills: ["JavaScript","React.js","Angular","Java","TypeScript","REST APIs","MySQL","Cloudflare","Git"],
@@ -822,13 +822,14 @@ footer a{font-weight:700}
      it server-side against its OWNER_PASS secret before committing. */
   var WORKER_BASE = "https://sidbuilds-editor.siddharthkani2004.workers.dev";
   var PUBLISH_URL = WORKER_BASE + "/save";
-  /* Worker endpoints to implement server-side (same x-owner-pass check):
+  /* Worker endpoints (same x-owner-pass check server-side):
        POST /verify  -> 200 {ok:true} | 401 wrong passcode
        POST /ai      -> body {command, content}; 200 {message, content}
                         (full updated content, or a partial patch), or
                         {message} alone for a plain answer. 401 wrong pass.
-     Until they exist (404 / unreachable / CORS), the editor falls back:
-     passcode verifies on Publish, commands use the built-in parser. */
+     SECURITY: the editor opens ONLY on a /verify reply of {ok:true}.
+     Wrong passcode, a missing endpoint, CORS block or an unreachable
+     server all stay locked — there is no local/fallback unlock. */
   var VERIFY_URL = WORKER_BASE + "/verify";
   var AI_URL = WORKER_BASE + "/ai";
   var PASS_SESSION_KEY = "sidbuilds-owner-pass-session";
@@ -931,7 +932,9 @@ footer a{font-weight:700}
   try { saved = JSON.parse(window.localStorage.getItem(STORE_KEY) || "null"); } catch(e){}
   var current = normalize(saved);
   var snapshot = clone(current);   /* last saved state, for revert-on-close */
-  var unlocked = !!ownerPass, dirty = false;
+  /* Never trust a stored passcode on its own: it must re-verify against
+     /verify before the editor opens (see openEditor). */
+  var unlocked = false, dirty = false;
 
   /* ---------- apply content to the page ---------- */
   function $(sel){ return document.querySelector(sel); }
@@ -1382,8 +1385,12 @@ footer a{font-weight:700}
   function openEditor(){
     overlay.classList.add("open");
     document.body.style.overflow = "hidden";
-    if (unlocked){ gate.hidden = true; main.hidden = false; buildForm(current); }
-    else { gate.hidden = false; main.hidden = true; setTimeout(function(){ $("#editor-pass").focus(); }, 60); }
+    if (unlocked){ gate.hidden = true; main.hidden = false; buildForm(current); return; }
+    gate.hidden = false; main.hidden = true;
+    /* A passcode saved earlier this session still has to pass /verify
+       before the editor opens — stored alone never unlocks. */
+    if (ownerPass){ attemptUnlock(ownerPass, true); return; }
+    setTimeout(function(){ $("#editor-pass").focus(); }, 60);
   }
   var closeArmed = false, closeTimer = null;
   function closeEditor(force){
@@ -1426,15 +1433,12 @@ footer a{font-weight:700}
   overlay.addEventListener("click", function(e){ if (e.target === overlay) closeEditor(); });
 
   /* ---------- passcode gate ----------
-     Opening the editor is not the security boundary — anyone can preview and
-     save locally on their own device. Publishing is: the Worker rejects a
-     wrong passcode, so the entered value is kept for this session only and
-     sent as the x-owner-pass header on Publish. */
-  /* Ask the Worker to verify the passcode now (POST /verify). Only a clear
-     401/403 counts as "wrong"; a missing endpoint, CORS block or offline
-     server is "unavailable" and falls back to verifying on Publish. */
+     SECURITY: the editor opens only after POST /verify answers {ok:true}.
+     A wrong passcode, an unreachable server, a CORS block (Muse preview /
+     any origin the Worker does not allow) or any other reply keeps the
+     editor locked and clears the session passcode. No fallback unlock. */
   function verifyPass(pass){
-    if (!PUBLISH_HOST || !window.fetch) return Promise.resolve("unavailable");
+    if (!window.fetch) return Promise.resolve("unavailable");
     var controller = ("AbortController" in window) ? new AbortController() : null;
     var timer = controller ? setTimeout(function(){ controller.abort(); }, 8000) : null;
     return fetch(VERIFY_URL, {
@@ -1444,45 +1448,61 @@ footer a{font-weight:700}
       signal: controller ? controller.signal : undefined
     }).then(function(res){
       if (timer) clearTimeout(timer);
-      if (res.ok) return "ok";
-      if (res.status === 401 || res.status === 403) return "wrong";
-      return "unavailable";
+      return res.text().then(function(text){
+        var data = null;
+        try { data = JSON.parse(text); } catch(e){}
+        if (res.ok && data && data.ok === true) return "ok";
+        if (res.status === 401 || res.status === 403 || (data && data.ok === false)) return "wrong";
+        return "unavailable";
+      });
     }).catch(function(){
       if (timer) clearTimeout(timer);
       return "unavailable";
     });
   }
-  function finishUnlock(verifyState){
+  function finishUnlock(){
     unlocked = true; $("#editor-pass").value = ""; setStatus("gate-status", "");
     gate.hidden = true; main.hidden = false; buildForm(current);
-    setStatus("editor-status", verifyState === "ok"
-      ? "Passcode verified by the publish server ✓ Editor open."
-      : "Editor open on this device. The publish server couldn't verify here, so your passcode is checked when you hit Publish.");
+    setStatus("editor-status", "Passcode verified by the publish server ✓ Editor open.");
     setTimeout(function(){ $("#ai-command").focus(); }, 60);
   }
-  var verifying = false;
-  function tryUnlock(){
-    if (verifying) return;
-    var val = $("#editor-pass").value;
-    if (!val){ setStatus("gate-status", "Enter the passcode first.", true); return; }
-    var btn = $("#editor-unlock");
-    verifying = true; btn.disabled = true; btn.textContent = "Verifying…";
-    setStatus("gate-status", "Checking passcode with the publish server…");
-    verifyPass(val).then(function(state){
-      verifying = false; btn.disabled = false; btn.textContent = "Unlock editor";
-      if (state === "wrong"){
-        setOwnerPass(null);
-        var input = $("#editor-pass");
+  function stayLocked(state, input){
+    /* Fail closed: nothing stored, editor stays on the gate. */
+    setOwnerPass(null); unlocked = false;
+    gate.hidden = false; main.hidden = true;
+    if (state === "wrong"){
+      if (input){
         input.value = "";
         input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
-        setStatus("gate-status", "Wrong passcode — the publish server rejected it. Check OWNER_PASS in Cloudflare and try again.", true);
         input.focus();
-        return;
       }
-      setOwnerPass(val);
-      finishUnlock(state);
+      setStatus("gate-status", "Wrong passcode — the publish server rejected it. Editor stays locked. Check OWNER_PASS in Cloudflare and try again.", true);
+    } else {
+      if (input) input.focus();
+      setStatus("gate-status", "Couldn’t verify the passcode, so the editor stays locked. Unlock only works from sidbuilds.pages.dev in your browser (not the Muse preview) — open it there and try again. If you are already there, check your connection and retry.", true);
+    }
+  }
+  var verifying = false;
+  function attemptUnlock(val, fromStored){
+    if (verifying) return;
+    var input = $("#editor-pass"), btn = $("#editor-unlock");
+    if (!val){
+      setOwnerPass(null); unlocked = false;
+      setStatus("gate-status", "Enter the passcode first.", true);
+      input.focus();
+      return;
+    }
+    verifying = true; btn.disabled = true; btn.textContent = "Verifying…";
+    setStatus("gate-status", fromStored
+      ? "Re-checking your saved passcode with the publish server…"
+      : "Checking passcode with the publish server…");
+    verifyPass(val).then(function(state){
+      verifying = false; btn.disabled = false; btn.textContent = "Unlock editor";
+      if (state === "ok"){ setOwnerPass(val); finishUnlock(); return; }
+      stayLocked(state, input);
     });
   }
+  function tryUnlock(){ attemptUnlock($("#editor-pass").value, false); }
   $("#editor-unlock").addEventListener("click", tryUnlock);
   $("#editor-pass").addEventListener("keydown", function(e){ if (e.key === "Enter") tryUnlock(); });
   $("#editor-setpass").addEventListener("click", function(){
@@ -1493,23 +1513,29 @@ footer a{font-weight:700}
     setStatus("editor-status", "Checking passcode with the publish server…");
     verifyPass(val).then(function(state){
       btn.disabled = false; btn.textContent = "Use this";
-      if (state === "wrong"){
-        setOwnerPass(null);
+      if (state === "ok"){
+        setOwnerPass(val);
         $("#editor-newpass").value = "";
-        setStatus("editor-status", "Wrong passcode — the publish server rejected it. Re-enter OWNER_PASS.", true);
-        $("#editor-newpass").focus();
+        setStatus("editor-status", "Passcode verified ✓ Set for this session — Publish when ready.");
+        toast("Passcode verified ✓");
         return;
       }
-      setOwnerPass(val);
-      $("#editor-newpass").value = "";
-      setStatus("editor-status", state === "ok"
-        ? "Passcode verified ✓ Set for this session — Publish when ready."
-        : "Passcode set for this session. It will be verified when you hit Publish.");
-      toast(state === "ok" ? "Passcode verified ✓" : "Passcode set for this session");
+      /* Fail closed here too: an unverified passcode is never kept. */
+      setOwnerPass(null);
+      if (state === "wrong"){
+        $("#editor-newpass").value = "";
+        setStatus("editor-status", "Wrong passcode — the publish server rejected it, and the saved passcode was cleared. Re-enter OWNER_PASS.", true);
+      } else {
+        setStatus("editor-status", "Couldn’t verify that passcode, so it was not saved and the saved passcode was cleared. Verify from sidbuilds.pages.dev in your browser (not the Muse preview), then try again.", true);
+      }
+      $("#editor-newpass").focus();
     });
   });
   $("#editor-lock").addEventListener("click", function(){
     setOwnerPass(null); unlocked = false;
+    $("#editor-pass").value = ""; $("#editor-newpass").value = "";
+    setStatus("gate-status", "");
+    gate.hidden = false; main.hidden = true;
     closeEditor(true);
     toast("Editor locked — passcode cleared");
   });
@@ -1753,7 +1779,8 @@ footer a{font-weight:700}
           setStatus("editor-status", "Published ✓ Committed to GitHub" + (sha ? " (" + String(sha).slice(0, 7) + ")" : "") + " — Cloudflare auto-deploying, live for everyone in ~60s.");
           toast("Published ✓ Live for everyone in ~60s");
         } else if (res.status === 401 || res.status === 403){
-          setStatus("editor-status", "Wrong passcode — nothing changed live. Saved locally; re-enter OWNER_PASS below and Publish again.", true);
+          setOwnerPass(null);
+          setStatus("editor-status", "Wrong passcode — nothing changed live, and the saved passcode was cleared. Saved locally; re-enter OWNER_PASS below and Publish again.", true);
           var pf = $("#editor-newpass");
           if (pf){ pf.scrollIntoView({ block: "center" }); pf.focus(); }
         } else {
@@ -2025,8 +2052,8 @@ footer a{font-weight:700}
       signal: controller ? controller.signal : undefined
     }).then(function(res){
       if (res.status === 401 || res.status === 403){
-        finish();
-        setStatus("ai-status", "Wrong passcode — the AI server rejected it. Re-enter OWNER_PASS in the Publish section below.", true);
+        finish(); setOwnerPass(null);
+        setStatus("ai-status", "Wrong passcode — the AI server rejected it, and the saved passcode was cleared. Re-enter OWNER_PASS in the Publish section below.", true);
         var pf = $("#editor-newpass");
         if (pf){ pf.scrollIntoView({ block: "center" }); pf.focus(); }
         return null;
