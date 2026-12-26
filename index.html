@@ -620,7 +620,7 @@ footer a{font-weight:700}
     <div class="editor-head">
       <div>
         <h2 id="editor-title">Owner editor</h2>
-        <p>Edits preview live on the page behind this panel. Publish commits them to GitHub and Cloudflare auto-deploys for everyone in about 60 seconds.</p>
+        <p>Edits preview live on the page behind this panel. Publish saves them to Cloudflare storage &mdash; live for everyone instantly, no token, no deploy wait.</p>
       </div>
       <button class="editor-close" id="editor-close" type="button" aria-label="Close editor">&times;</button>
     </div>
@@ -659,10 +659,10 @@ footer a{font-weight:700}
         <h3>Publish for everyone</h3>
         <ol>
           <li>Make your edits above &mdash; the preview updates live.</li>
-          <li>Hit <strong>Publish</strong> below. The publish server checks your passcode and commits <strong>content.json</strong> to your <strong>sidbuilds</strong> GitHub repo.</li>
-          <li>Cloudflare auto-deploys. Every visitor sees the new version in about <strong>60 seconds</strong> &mdash; and the Download Resume PDF is generated from that same content, so portfolio and resume can never drift apart.</li>
+          <li>Hit <strong>Publish</strong> below. The publish server checks your passcode and saves your content to <strong>Cloudflare storage</strong> &mdash; no GitHub token, nothing to expire.</li>
+          <li>It is <strong>live instantly</strong>: every visitor loads the published content on open &mdash; and the Download Resume PDF is generated from that same content, so portfolio and resume can never drift apart.</li>
         </ol>
-        <p>Fallback if Publish ever fails: export the file and commit it to the repo root yourself. Your edits are also saved on this device either way.</p>
+        <p>Your code stays in the sidbuilds GitHub repo &mdash; pull and work on it as usual. Published content lives in Cloudflare storage, so use <strong>Export content.json</strong> below anytime for a backup you can import back. Your edits are also saved on this device either way.</p>
         <div class="resume-sync">
           <h3>Resume auto-sync</h3>
           <p>The download is your approved ATS resume, generated in the browser: same headline, phone, summary, grouped skills, experience, projects, education and certifications. Edit the portfolio (or the Resume fields above) and Publish, and those edits sync into the download. It never carries an open-to-work or currently-working line; that toggle is portfolio-only.</p>
@@ -941,7 +941,13 @@ footer a{font-weight:700}
      Worker checks it server-side against its OWNER_PASS secret. */
   var WORKER_BASE = "https://sidbuilds-editor.siddharthkani2004.workers.dev";
   var PUBLISH_URL = WORKER_BASE + "/save";
-  /* Worker endpoints (same x-owner-pass check server-side):
+  var CONTENT_URL = WORKER_BASE + "/content";
+  /* Worker endpoints:
+       GET  /content -> 200 published content JSON (Cloudflare KV), or
+                        404 when nothing has been published yet
+       POST /save    -> x-owner-pass checked server-side; saves content to
+                        Cloudflare KV, 200 {ok:true, storage:"cloudflare-kv",
+                        updatedAt}. No GitHub token anywhere in this flow.
        POST /verify  -> 200 {ok:true} | 401 wrong passcode
        POST /ai      -> body {command, content}; 200 {message, content}
                         (full updated content, or a partial patch), or
@@ -1368,17 +1374,23 @@ footer a{font-weight:700}
     document.title = c.fullName + " — " + String(c.headline).split("|")[0].trim();
   }
   apply(current);
-  /* Published content.json (committed to the sidbuilds repo) is the truth for
-     everyone. A local save only wins while it is newer than the published
-     copy (an unpublished draft on this device); otherwise a stale local copy
-     would hide newer publishes made from another device. */
+  /* Published content in Cloudflare KV (Worker GET /content) is the truth
+     for everyone: on load it replaces the built-in defaults, through the
+     same publishContent sanitization as an import (unsafe URLs and
+     data:/blob: strings stripped). 404 (nothing published yet), a CORS
+     block or any fetch error keeps the defaults silently. A local save
+     only wins while it is newer than the published copy (an unpublished
+     draft on this device); otherwise a stale local copy would hide newer
+     publishes made from another device. The Worker only allows CORS from
+     sidbuilds.pages.dev, so only fetch there (and the future custom
+     domain) — the Muse preview and other hosts keep defaults with no
+     failed request. */
   var host = window.location.hostname;
-  var CONTENT_HOST = /(^|\.)pages\.dev$|(^|\.)sidbuilds\.dev$/.test(host) || host === "localhost" || host === "127.0.0.1";
   var PUBLISH_HOST = /(^|\.)pages\.dev$|(^|\.)sidbuilds\.dev$/.test(host);
-  if (CONTENT_HOST && window.fetch){
-    fetch("content.json", { cache: "no-store" }).then(function(r){ return r.ok ? r.json() : null; })
+  if (PUBLISH_HOST && window.fetch){
+    fetch(CONTENT_URL, { cache: "no-store" }).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(data){
-        if (!data || dirty || overlay.classList.contains("open")) return;
+        if (!data || typeof data !== "object" || Array.isArray(data) || dirty || overlay.classList.contains("open")) return;
         var published = publishContent(data);
         var pubTime = Date.parse(published.updatedAt || "") || 0;
         var localTime = Date.parse(current.updatedAt || "") || 0;
@@ -1844,7 +1856,7 @@ footer a{font-weight:700}
 
   /* ---------- resume auto-sync: ATS resume from the same content ----------
      The Download Resume PDF is generated in the browser from `current`
-     (which is the published content.json for visitors), so editing +
+     (which is the published Cloudflare-stored content for visitors), so editing +
      Publish updates portfolio and resume together. No open-to-work /
      currently-working line ever goes into the resume. */
   function plainText(t){ return String(t == null ? "" : t).replace(/\*\*([^*]+)\*\*/g, "$1"); }
@@ -2097,7 +2109,7 @@ footer a{font-weight:700}
     setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
   });
 
-  /* ---------- publish: Worker checks passcode, commits to GitHub ---------- */
+  /* ---------- publish: Worker checks passcode, saves to Cloudflare KV ---------- */
   var publishing = false;
   $("#editor-publish").addEventListener("click", function(){
     if (publishing) return;
@@ -2125,7 +2137,7 @@ footer a{font-weight:700}
     }
     var btn = this, originalLabel = btn.textContent;
     publishing = true; btn.disabled = true; btn.textContent = "Publishing…";
-    setStatus("editor-status", "Publishing — checking passcode and committing to GitHub…");
+    setStatus("editor-status", "Publishing — checking passcode and saving to Cloudflare storage…");
     var controller = ("AbortController" in window) ? new AbortController() : null;
     var timer = controller ? setTimeout(function(){ controller.abort(); }, 45000) : null;
     function done(){ publishing = false; btn.disabled = false; btn.textContent = originalLabel; if (timer) clearTimeout(timer); }
@@ -2139,13 +2151,16 @@ footer a{font-weight:700}
         var data = null;
         try { data = JSON.parse(text); } catch(e){}
         if (res.ok){
-          var sha = data && (data.commit || data.sha || data.commitSha);
-          setStatus("editor-status", "Published ✓ Committed to GitHub" + (sha ? " (" + String(sha).slice(0, 7) + ")" : "") + " — Cloudflare auto-deploying, live for everyone in ~60s.");
-          toast("Published ✓ Live for everyone in ~60s");
+          if (data && data.updatedAt){
+            current.updatedAt = data.updatedAt; snapshot = clone(current);
+            try { window.localStorage.setItem(STORE_KEY, JSON.stringify(current)); } catch(e){}
+          }
+          setStatus("editor-status", "Published ✓ Live instantly — saved to Cloudflare storage, no token, no deploy wait. Every visitor now loads this version.");
+          toast("Published ✓ Live instantly");
         } else if ((res.status === 401 || res.status === 403) &&
-                   !(data && (data.stage || data.github_status || data.githubStatus))){
+                   !(data && data.stage)){
           /* A bare 401/403 is the passcode check. If the Worker names a
-             stage / GitHub status, it got past the passcode and failed
+             stage (e.g. kv_put), it got past the passcode and failed
              downstream — fall through and show that instead. */
           setOwnerPass(null);
           setStatus("editor-status", "Wrong passcode — nothing changed live, and the saved passcode was cleared. Saved locally; re-enter OWNER_PASS below and Publish again.", true);
@@ -2154,11 +2169,9 @@ footer a{font-weight:700}
         } else {
           var detail = String((data && (data.error || data.message)) || text || ("HTTP " + res.status)).slice(0, 300);
           var stage = data && (data.stage || data.step);
-          var ghStatus = data && (data.github_status || data.githubStatus || data.github_http_status);
-          var workerDetail = data && (data.detail || data.details || data.github_error || data.upstream_error);
+          var workerDetail = data && (data.detail || data.details || data.upstream_error);
           var extra = [];
           if (stage) extra.push("stage: " + stage);
-          if (ghStatus) extra.push("GitHub HTTP " + ghStatus);
           if (workerDetail && String(workerDetail) !== detail)
             extra.push("detail: " + String(workerDetail).slice(0, 400));
           var extraText = extra.length ? " [" + extra.join(" · ") + "]" : "";
@@ -2169,14 +2182,14 @@ footer a{font-weight:700}
             ? " — the content is too large; a screenshot is probably embedded as base64 instead of an assets/ path. Clear that screenshot field (the default is restored) and Publish again."
             : "";
           setStatus("editor-status", "Publish failed (HTTP " + res.status + ": " + detail + ")" + extraText + hint +
-            " Saved locally — retry, or Export content.json and commit it yourself.", true);
+            " Saved locally — retry Publish, or Export content.json as a backup.", true);
         }
         done();
       });
     }).catch(function(err){
       var timedOut = err && err.name === "AbortError";
       setStatus("editor-status", timedOut
-        ? "Publish timed out. Saved locally — check the live site in ~60s before retrying, or Export content.json as fallback."
+        ? "Publish timed out. Saved locally — reload the live site to check whether it landed before retrying, or Export content.json as a backup."
         : "Publish server unreachable. Saved locally — use sidbuilds.pages.dev or the Export fallback.", true);
       done();
     });
@@ -2188,12 +2201,12 @@ footer a{font-weight:700}
     a.href = URL.createObjectURL(blob); a.download = "content.json";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
-    setStatus("editor-status", "content.json downloaded. Commit it to the sidbuilds repo root to publish.");
-    toast("content.json exported");
+    setStatus("editor-status", "content.json backup downloaded — import it back anytime, or commit it to the repo if you want it in git history.");
+    toast("content.json backup exported");
   });
   $("#editor-copy").addEventListener("click", function(){
     var text = JSON.stringify(publishContent(collect()), null, 2);
-    function done(){ setStatus("editor-status", "JSON copied — paste it into content.json on GitHub."); toast("JSON copied"); }
+    function done(){ setStatus("editor-status", "JSON copied — backup of your current content."); toast("JSON copied"); }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(function(){ fallback(); });
     else fallback();
     function fallback(){
