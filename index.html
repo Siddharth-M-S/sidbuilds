@@ -553,6 +553,11 @@ footer a{font-weight:700}
       <span class="when">2020 — 2024</span>
       <p>BE, Computer Engineering — CGPA 8.2</p>
     </div>
+    <div class="entry reveal">
+      <h3>P.A.C.M Higher Secondary School</h3>
+      <span class="when">Apr 2020</span>
+      <p>Higher Secondary Education</p>
+    </div>
   </section>
 
   <section id="certifications">
@@ -795,7 +800,8 @@ footer a{font-weight:700}
     skills: ["JavaScript","React.js","Angular","Java","TypeScript","REST APIs","MySQL","Cloudflare","Git"],
     quote: "Build it, ship it, and learn from real people using it.",
     email: "siddharthkani2004@gmail.com",
-    academics: { school: "National Engineering College", degree: "BE, Computer Engineering", cgpa: "8.2", years: "2020 — 2024" },
+    academics: { school: "National Engineering College", degree: "BE, Computer Engineering", cgpa: "8.2", years: "2020 — 2024",
+      hsSchool: "P.A.C.M Higher Secondary School", hsDetail: "Higher Secondary Education", hsYears: "Apr 2020" },
     experience: [
       { title: "Engineer — Full Stack Developer", org: "Renault Group", from: "Nov 2025", to: "Present", when: "Nov 2025 — Present", bullets: [
         "Promoted to **Engineer** and now working as a **Full Stack Developer**, owning my project end to end as its sole developer.",
@@ -1017,6 +1023,15 @@ footer a{font-weight:700}
     function list(v){ return Array.isArray(v) ? v.map(str).filter(Boolean) : []; }
     c.skills = list(c.skills);
     c.openToWork = c.openToWork !== false;
+    /* Older saves / published content predate the higher-secondary fields:
+       merge() above has already filled them from DEFAULTS, so the entry is
+       restored even before the next Publish. An explicitly cleared
+       hsSchool stays cleared (hides the entry). */
+    if (!c.academics || typeof c.academics !== "object" || Array.isArray(c.academics))
+      c.academics = clone(DEFAULTS.academics);
+    ["school", "degree", "cgpa", "years", "hsSchool", "hsDetail", "hsYears"].forEach(function(k){
+      c.academics[k] = str(c.academics[k]);
+    });
     if (!Array.isArray(c.experience)) c.experience = clone(DEFAULTS.experience);
     c.experience = c.experience.map(function(job, i){
       var d = DEFAULTS.experience[i] || { title: "", org: "", from: "", to: "", when: "", bullets: [] };
@@ -1267,12 +1282,27 @@ footer a{font-weight:700}
         if (p){ p.textContent = cert.detail; p.style.display = cert.detail ? "" : "none"; }
       });
     }
-    var acad = $("#academics .entry");
-    if (acad){
+    var acadSection = $("#academics");
+    if (acadSection){
+      var acadEntries = acadSection.querySelectorAll(".entry");
+      while (acadEntries.length < 2){
+        var acadExtra = document.createElement("div"); acadExtra.className = "entry";
+        acadExtra.innerHTML = "<h3></h3><span class=\"when\"></span><p></p>";
+        acadSection.appendChild(acadExtra);
+        acadEntries = acadSection.querySelectorAll(".entry");
+      }
+      var acad = acadEntries[0];
       var ah = acad.querySelector("h3"), aw = acad.querySelector(".when"), ap = acad.querySelector("p");
       if (ah) ah.textContent = c.academics.school;
-      if (aw) aw.textContent = c.academics.years;
-      if (ap) ap.textContent = c.academics.degree + " — CGPA " + c.academics.cgpa;
+      if (aw){ aw.textContent = c.academics.years; aw.style.display = c.academics.years ? "" : "none"; }
+      if (ap) ap.textContent = [c.academics.degree,
+        c.academics.cgpa ? "CGPA " + c.academics.cgpa : ""].filter(Boolean).join(" — ");
+      var hs = acadEntries[1];
+      hs.style.display = c.academics.hsSchool ? "" : "none";
+      var hh = hs.querySelector("h3"), hw = hs.querySelector(".when"), hp = hs.querySelector("p");
+      if (hh) hh.textContent = c.academics.hsSchool;
+      if (hw){ hw.textContent = c.academics.hsYears; hw.style.display = c.academics.hsYears ? "" : "none"; }
+      if (hp){ hp.textContent = c.academics.hsDetail; hp.style.display = c.academics.hsDetail ? "" : "none"; }
     }
     document.title = c.fullName + " — " + String(c.headline).split("|")[0].trim();
   }
@@ -1371,6 +1401,11 @@ footer a{font-weight:700}
     grid3.appendChild(field("Years", "acad-years", c.academics.years));
     grid3.appendChild(field("Degree", "acad-degree", c.academics.degree));
     grid3.appendChild(field("CGPA", "acad-cgpa", c.academics.cgpa));
+    grid3.appendChild(field("Higher secondary school", "acad-hsSchool", c.academics.hsSchool,
+      { hint: "Shown under the college entry. Clear it to hide the entry; edits sync into the resume education line." }));
+    grid3.appendChild(field("Higher secondary graduated", "acad-hsYears", c.academics.hsYears,
+      { hint: "e.g. Apr 2020" }));
+    grid3.appendChild(field("Higher secondary detail", "acad-hsDetail", c.academics.hsDetail));
     fieldsEl.appendChild(grid3);
 
     fieldsEl.appendChild(section("Experience", "job titles, dates and bullets — one bullet per line, **bold** works"));
@@ -1797,6 +1832,27 @@ footer a{font-weight:700}
       education = education.map(function(line){
         return line.replace(/CGPA:\s*[\d.]+\/10/, "CGPA: " + c.academics.cgpa + "/10");
       });
+    /* Higher secondary is in the approved ATS resume, so keep the download
+       in step with the portfolio entry: restore the line if an older
+       published copy dropped it, follow editor edits to the school /
+       detail / graduation, and drop it only if the entry is cleared.
+       Untouched, the composed line is the exact ATS line. */
+    if (c.academics){
+      var hsLine = c.academics.hsSchool
+        ? c.academics.hsSchool + (c.academics.hsDetail ? " - " + c.academics.hsDetail : "") +
+          ", Tamil Nadu" + (c.academics.hsYears ? " (" + c.academics.hsYears + ")" : "")
+        : "";
+      var hsIdx = -1;
+      education.forEach(function(line, i){
+        if (hsIdx === -1 && /higher secondary|P\.A\.C\.M/i.test(line)) hsIdx = i;
+      });
+      var hsEdited = c.academics.hsSchool !== DEFAULTS.academics.hsSchool ||
+        c.academics.hsDetail !== DEFAULTS.academics.hsDetail ||
+        c.academics.hsYears !== DEFAULTS.academics.hsYears;
+      if (!hsLine){ if (hsIdx !== -1) education.splice(hsIdx, 1); }
+      else if (hsIdx === -1) education.push(hsLine);
+      else if (hsEdited) education[hsIdx] = hsLine;
+    }
     return {
       name: String(c.fullName || rd.headline).toUpperCase(),
       headline: headline,
@@ -2185,6 +2241,12 @@ footer a{font-weight:700}
     }
     if ((m = grab(/(?:change|update|set)\s+(?:the\s+)?cgpa\s+to\s+([\d.]+)/i)) || (m = grab(/cgpa\s+is\s+(?:now\s+)?([\d.]+)/i))){
       current.academics.cgpa = m[1]; return done("CGPA is now " + m[1] + ".");
+    }
+    if ((m = grab(/(?:change|update|set)\s+(?:the\s+)?higher\s+secondary\s+(?:school\s+)?(?:graduation|graduated|years?|date)\s+to\s+(.+)/i))){
+      current.academics.hsYears = clean(m[1]); return done("Higher secondary graduation is now " + current.academics.hsYears + ".");
+    }
+    if ((m = grab(/(?:change|update|set)\s+(?:the\s+)?higher\s+secondary\s+school\s+to\s+(.+)/i))){
+      current.academics.hsSchool = clean(m[1]); return done("Higher secondary school is now " + current.academics.hsSchool + ".");
     }
     if ((m = grab(/(?:change|update|set)\s+(?:the\s+)?(?:school|college)\s+to\s+(.+)/i))){
       current.academics.school = clean(m[1]); return done("School is now " + current.academics.school + ".");
