@@ -273,11 +273,13 @@ footer a{font-weight:700}
   font:800 13.5px "Archivo",system-ui,sans-serif}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:linear-gradient(120deg,#ffd94d,#ffb03a);border-color:transparent;color:#1a1206}
+.btn:disabled{opacity:.55;cursor:wait}
 .btn.danger:hover{border-color:#dc2626;color:#dc2626}
 .editor-foot{position:sticky;bottom:0;display:flex;align-items:center;gap:12px;margin:18px -22px -18px;
   padding:14px 22px calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   background:var(--card);border-top:1px solid var(--line)}
-.editor-foot .editor-status{margin:0;flex:1}
+.editor-foot .editor-status{margin:0;flex:1;min-width:0}
+.editor-foot .btn{white-space:nowrap;flex:none}
 .gate{padding:10px 0 4px}
 .gate .shake{animation:shake .35s ease}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
@@ -524,7 +526,7 @@ footer a{font-weight:700}
     <div class="editor-head">
       <div>
         <h2 id="editor-title">Owner editor</h2>
-        <p>Edits preview live on the page behind this panel. Save keeps them on this device; publish via GitHub to update it for everyone.</p>
+        <p>Edits preview live on the page behind this panel. Publish commits them to GitHub and Cloudflare auto-deploys for everyone in about 60 seconds.</p>
       </div>
       <button class="editor-close" id="editor-close" type="button" aria-label="Close editor">&times;</button>
     </div>
@@ -533,7 +535,7 @@ footer a{font-weight:700}
       <div class="field">
         <label for="editor-pass">Owner passcode</label>
         <input type="password" id="editor-pass" autocomplete="current-password" placeholder="Enter passcode">
-        <p class="hint">This only unlocks editing on this device. Publishing still needs your GitHub login, so nobody else can change the live site.</p>
+        <p class="hint">Use the OWNER_PASS you set in Cloudflare. It is checked by the publish server when you hit Publish, kept only for this browser session, and never stored in the site code.</p>
       </div>
       <div class="btn-row"><button class="btn primary" id="editor-unlock" type="button">Unlock editor</button></div>
       <p class="editor-status" id="gate-status" aria-live="polite"></p>
@@ -542,7 +544,7 @@ footer a{font-weight:700}
     <div id="editor-main" hidden>
       <div class="ai-box">
         <h3>Ask for a change</h3>
-        <p>Type it like you&rsquo;d say it. It applies to the form and the live preview instantly &mdash; then hit Save.</p>
+        <p>Type it like you&rsquo;d say it. It applies to the form and the live preview instantly &mdash; then hit Publish.</p>
         <div class="ai-row">
           <input type="text" id="ai-command" placeholder="e.g. change CGPA to 8.5" aria-label="Describe the change you want">
           <button class="btn primary" id="ai-apply" type="button">Apply</button>
@@ -561,32 +563,36 @@ footer a{font-weight:700}
       <div class="publish-box">
         <h3>Publish for everyone</h3>
         <ol>
-          <li>Save here, then <strong>Export content.json</strong> (or Copy JSON).</li>
-          <li>Open your <strong>sidbuilds</strong> repo on GitHub and add / replace <strong>content.json</strong> in the root with that file. Commit.</li>
-          <li>Cloudflare auto-deploys. The live site reads content.json, so every visitor sees the new version &mdash; no code edit, no waiting on anyone.</li>
+          <li>Make your edits above &mdash; the preview updates live.</li>
+          <li>Hit <strong>Publish</strong> below. The publish server checks your passcode and commits <strong>content.json</strong> to your <strong>sidbuilds</strong> GitHub repo.</li>
+          <li>Cloudflare auto-deploys. Every visitor sees the new version in about <strong>60 seconds</strong> &mdash; no code edit, no waiting on anyone.</li>
         </ol>
+        <p>Fallback if Publish ever fails: export the file and commit it to the repo root yourself. Your edits are also saved on this device either way.</p>
         <div class="btn-row">
-          <button class="btn primary" id="editor-export" type="button">Export content.json</button>
+          <button class="btn" id="editor-export" type="button">Export content.json</button>
           <button class="btn" id="editor-copy" type="button">Copy JSON</button>
           <label class="btn" for="editor-import">Import content.json</label>
           <input type="file" id="editor-import" accept="application/json,.json" hidden>
           <a class="btn" href="https://github.com/Siddharth-M-S/sidbuilds" target="_blank" rel="noopener">Open sidbuilds repo &#8599;</a>
         </div>
         <div class="field" style="margin-top:18px">
-          <label for="editor-newpass">Change passcode (this device)</label>
+          <label for="editor-newpass">Publish passcode (this session only)</label>
           <div class="ai-row">
-            <input type="password" id="editor-newpass" autocomplete="new-password" placeholder="New passcode">
-            <button class="btn" id="editor-setpass" type="button">Set</button>
+            <input type="password" id="editor-newpass" autocomplete="current-password" placeholder="Re-enter if Publish says wrong passcode">
+            <button class="btn" id="editor-setpass" type="button">Use this</button>
           </div>
+          <p class="hint">Kept only until this browser tab session ends. To change the real passcode, update OWNER_PASS in Cloudflare.</p>
         </div>
         <div class="btn-row">
+          <button class="btn" id="editor-lock" type="button">Lock editor</button>
           <button class="btn danger" id="editor-reset" type="button">Reset to original content</button>
         </div>
       </div>
 
       <div class="editor-foot">
         <p class="editor-status" id="editor-status" aria-live="polite"></p>
-        <button class="btn primary" id="editor-save" type="button">Save changes</button>
+        <button class="btn" id="editor-save" type="button">Save locally</button>
+        <button class="btn primary" id="editor-publish" type="button">Publish</button>
       </div>
     </div>
   </div>
@@ -730,9 +736,21 @@ footer a{font-weight:700}
     ]
   };
   var JOB_LABELS = ["Engineer — Renault Group bullets", "Graduate Engineer Trainee bullets", "Intern bullets"];
-  var STORE_KEY = "sidbuilds-content-v1", PASS_KEY = "sidbuilds-pass-v1";
-  var DEFAULT_PASS_SHA = "58c2a396bc4dea1c3c83c89844e64f4c0129c5297043717f84bf7f6e543fc963";
-  var DEFAULT_PASS_DJB = "5bb2f8b2";
+  var STORE_KEY = "sidbuilds-content-v1";
+  /* Publish endpoint. The passcode itself is never in this code: Sid types it
+     into the editor, it lives only in sessionStorage, and the Worker checks
+     it server-side against its OWNER_PASS secret before committing. */
+  var PUBLISH_URL = "https://sidbuilds-editor.siddharthkani2004.workers.dev/save";
+  var PASS_SESSION_KEY = "sidbuilds-owner-pass-session";
+  var ownerPass = null;
+  try { ownerPass = window.sessionStorage.getItem(PASS_SESSION_KEY) || null; } catch(e){}
+  function setOwnerPass(val){
+    ownerPass = val || null;
+    try {
+      if (ownerPass) window.sessionStorage.setItem(PASS_SESSION_KEY, ownerPass);
+      else window.sessionStorage.removeItem(PASS_SESSION_KEY);
+    } catch(e){}
+  }
 
   function clone(o){ return JSON.parse(JSON.stringify(o)); }
   function esc(t){ return String(t == null ? "" : t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -752,7 +770,7 @@ footer a{font-weight:700}
   try { saved = JSON.parse(window.localStorage.getItem(STORE_KEY) || "null"); } catch(e){}
   var current = saved ? merge(DEFAULTS, saved) : clone(DEFAULTS);
   var snapshot = clone(current);   /* last saved state, for revert-on-close */
-  var unlocked = false, dirty = false;
+  var unlocked = !!ownerPass, dirty = false;
 
   /* ---------- apply content to the page ---------- */
   function $(sel){ return document.querySelector(sel); }
@@ -910,45 +928,33 @@ footer a{font-weight:700}
   $("#editor-close").addEventListener("click", closeEditor);
   overlay.addEventListener("click", function(e){ if (e.target === overlay) closeEditor(); });
 
-  /* ---------- passcode gate (hash only, never the passcode itself) ---------- */
-  function djb(str){ var h = 5381; for (var i = 0; i < str.length; i++) h = ((h * 33) + str.charCodeAt(i)) >>> 0; return h.toString(16); }
-  function sha(str){
-    if (!(window.crypto && crypto.subtle && window.TextEncoder)) return Promise.resolve(null);
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)).then(function(buf){
-      return Array.prototype.map.call(new Uint8Array(buf), function(b){ return ("0" + b.toString(16)).slice(-2); }).join("");
-    }).catch(function(){ return null; });
-  }
-  function storedPass(){
-    try { return JSON.parse(window.localStorage.getItem(PASS_KEY) || "null"); } catch(e){ return null; }
-  }
+  /* ---------- passcode gate ----------
+     Opening the editor is not the security boundary — anyone can preview and
+     save locally on their own device. Publishing is: the Worker rejects a
+     wrong passcode, so the entered value is kept for this session only and
+     sent as the x-owner-pass header on Publish. */
   function tryUnlock(){
     var val = $("#editor-pass").value;
     if (!val){ setStatus("gate-status", "Enter the passcode first.", true); return; }
-    sha(val).then(function(hex){
-      var custom = storedPass();
-      var ok = custom ? (hex ? hex === custom.sha : djb(val) === custom.djb)
-                      : (hex ? hex === DEFAULT_PASS_SHA : djb(val) === DEFAULT_PASS_DJB);
-      if (ok){
-        unlocked = true; $("#editor-pass").value = ""; setStatus("gate-status", "");
-        gate.hidden = true; main.hidden = false; buildForm(current);
-        setTimeout(function(){ $("#ai-command").focus(); }, 60);
-      } else {
-        setStatus("gate-status", "Wrong passcode. Try again.", true);
-        gate.classList.remove("shake"); void gate.offsetWidth; gate.classList.add("shake");
-      }
-    });
+    setOwnerPass(val);
+    unlocked = true; $("#editor-pass").value = ""; setStatus("gate-status", "");
+    gate.hidden = true; main.hidden = false; buildForm(current);
+    setTimeout(function(){ $("#ai-command").focus(); }, 60);
   }
   $("#editor-unlock").addEventListener("click", tryUnlock);
   $("#editor-pass").addEventListener("keydown", function(e){ if (e.key === "Enter") tryUnlock(); });
   $("#editor-setpass").addEventListener("click", function(){
-    var val = $("#editor-newpass").value.trim();
-    if (val.length < 4){ setStatus("editor-status", "Passcode needs at least 4 characters.", true); return; }
-    sha(val).then(function(hex){
-      try { window.localStorage.setItem(PASS_KEY, JSON.stringify({ sha: hex, djb: djb(val) })); } catch(e){}
-      $("#editor-newpass").value = "";
-      setStatus("editor-status", "Passcode changed on this device.");
-      toast("Passcode changed on this device");
-    });
+    var val = $("#editor-newpass").value;
+    if (!val){ setStatus("editor-status", "Type the passcode first, then tap Use this.", true); return; }
+    setOwnerPass(val);
+    $("#editor-newpass").value = "";
+    setStatus("editor-status", "Passcode set for this session. Hit Publish to verify it.");
+    toast("Passcode set for this session");
+  });
+  $("#editor-lock").addEventListener("click", function(){
+    setOwnerPass(null); unlocked = false;
+    closeEditor();
+    toast("Editor locked — passcode cleared");
   });
 
   /* ---------- save / export / import / reset ---------- */
@@ -958,8 +964,57 @@ footer a{font-weight:700}
   }
   $("#editor-save").addEventListener("click", function(){
     current = collect(); apply(current); persist();
-    setStatus("editor-status", "Saved on this device. Export + commit to publish for everyone.");
-    toast("Saved — live on this device now");
+    setStatus("editor-status", "Saved on this device only. Hit Publish to update it for everyone.");
+    toast("Saved locally — not published yet");
+  });
+
+  /* ---------- publish: Worker checks passcode, commits to GitHub ---------- */
+  var publishing = false;
+  $("#editor-publish").addEventListener("click", function(){
+    if (publishing) return;
+    current = collect(); apply(current); persist(); /* local fallback first, whatever happens next */
+    if (!ownerPass){
+      setStatus("editor-status", "Saved locally. Enter your publish passcode below, then hit Publish again.", true);
+      var passField = $("#editor-newpass");
+      if (passField){ passField.scrollIntoView({ block: "center" }); passField.focus(); }
+      return;
+    }
+    var btn = this, originalLabel = btn.textContent;
+    publishing = true; btn.disabled = true; btn.textContent = "Publishing…";
+    setStatus("editor-status", "Publishing — checking passcode and committing to GitHub…");
+    var controller = ("AbortController" in window) ? new AbortController() : null;
+    var timer = controller ? setTimeout(function(){ controller.abort(); }, 45000) : null;
+    function done(){ publishing = false; btn.disabled = false; btn.textContent = originalLabel; if (timer) clearTimeout(timer); }
+    fetch(PUBLISH_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-owner-pass": ownerPass },
+      body: JSON.stringify(current),
+      signal: controller ? controller.signal : undefined
+    }).then(function(res){
+      return res.text().then(function(text){
+        var data = null;
+        try { data = JSON.parse(text); } catch(e){}
+        if (res.ok){
+          var sha = data && (data.commit || data.sha || data.commitSha);
+          setStatus("editor-status", "Published ✓ Committed to GitHub" + (sha ? " (" + String(sha).slice(0, 7) + ")" : "") + " — Cloudflare auto-deploying, live for everyone in ~60s.");
+          toast("Published ✓ Live for everyone in ~60s");
+        } else if (res.status === 401 || res.status === 403){
+          setStatus("editor-status", "Wrong passcode — nothing changed live. Saved locally; re-enter OWNER_PASS below and Publish again.", true);
+          var pf = $("#editor-newpass");
+          if (pf){ pf.scrollIntoView({ block: "center" }); pf.focus(); }
+        } else {
+          var detail = (data && (data.error || data.message)) || text || ("HTTP " + res.status);
+          setStatus("editor-status", "Publish failed (" + detail + "). Saved locally — retry, or Export content.json and commit it yourself.", true);
+        }
+        done();
+      });
+    }).catch(function(err){
+      var timedOut = err && err.name === "AbortError";
+      setStatus("editor-status", timedOut
+        ? "Publish timed out. Saved locally — check the live site in ~60s before retrying, or Export content.json as fallback."
+        : "Publish server unreachable. Saved locally — use sidbuilds.pages.dev or the Export fallback.", true);
+      done();
+    });
   });
   $("#editor-export").addEventListener("click", function(){
     current = collect(); apply(current); persist();
@@ -1048,7 +1103,7 @@ footer a{font-weight:700}
       return;
     }
     buildForm(current); apply(current); dirty = true;
-    setStatus("ai-status", "Done — " + msg + " Preview is live; hit Save to keep it.");
+    setStatus("ai-status", "Done — " + msg + " Preview is live; hit Publish to put it live for everyone.");
     setStatus("editor-status", "Previewing live — not saved yet.");
   }
   $("#ai-apply").addEventListener("click", function(){
