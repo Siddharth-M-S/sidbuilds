@@ -71,7 +71,7 @@ a{color:inherit}
 /* solid sticky nav — content scrolls cleanly underneath, never through it */
 .topbar{position:sticky;top:0;z-index:50;margin:0 -16px;
   display:flex;align-items:center;gap:6px;
-  padding:10px max(16px,calc((100% - 980px)/2 + 16px));
+  padding:10px max(16px,calc((100% - 900px)/2 + 16px));
   background:var(--card);border-bottom:1px solid var(--line);
   box-shadow:0 6px 24px rgba(0,0,0,.10)}
 .topbar .brand{font-weight:900;letter-spacing:-.02em;text-decoration:none;font-size:15px;white-space:nowrap;margin-right:auto}
@@ -99,7 +99,7 @@ a{color:inherit}
 @media(max-width:400px){.topbar .brand{font-size:13.5px}.topbar nav a{font-size:12px}}
 
 /* the one centered card */
-.sheet{max-width:980px;margin:24px auto 56px;background:var(--card);border:1px solid var(--line);
+.sheet{max-width:900px;margin:24px auto 56px;background:var(--card);border:1px solid var(--line);
   border-radius:26px;box-shadow:var(--shadow);padding:clamp(32px,6vw,68px);
   transition:background-color .3s,border-color .3s}
 section{margin-top:52px;scroll-margin-top:118px}
