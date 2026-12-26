@@ -52,8 +52,8 @@
   --glow:0 0 0 1px rgba(255,204,51,.45),0 14px 34px rgba(255,176,58,.16);
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;color:var(--ink);overflow-x:clip;
+html{scroll-behavior:smooth;max-width:100%;overflow-x:clip}
+body{margin:0;color:var(--ink);max-width:100%;overflow-x:clip;
   font:400 16.5px/1.65 "Archivo",system-ui,sans-serif;
   background:
     linear-gradient(var(--graph-major) 1px,transparent 1px),
@@ -259,13 +259,27 @@ footer a{font-weight:700}
 .photo.tap-pulse{animation:tapPulse .28s ease}
 @keyframes tapPulse{40%{transform:scale(.965)}}
 .editor-overlay{position:fixed;inset:0;z-index:90;display:none;align-items:flex-end;justify-content:center;
+  width:100%;max-width:100vw;overflow:hidden;
   background:rgba(8,12,20,.58);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
 .editor-overlay.open{display:flex}
 @media(min-width:700px){.editor-overlay{align-items:center;padding:22px}}
-.editor-panel{background:var(--card);color:var(--ink);width:100%;max-width:700px;max-height:94dvh;overflow:auto;
+/* min-width:0 + a hard 100vw cap: as a flex item the panel would otherwise
+   grow to its widest child's min-content and drag sideways on mobile,
+   leaving a blank white strip. Vertical scroll only. */
+.editor-panel{background:var(--card);color:var(--ink);box-sizing:border-box;
+  width:min(700px,100vw);max-width:100vw;min-width:0;max-height:94dvh;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;
   border:1px solid var(--line);border-radius:24px 24px 0 0;box-shadow:var(--shadow);
   padding:22px 22px calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
-@media(min-width:700px){.editor-panel{border-radius:24px;max-height:90dvh}}
+@media(min-width:700px){.editor-panel{border-radius:24px;max-height:90dvh;max-width:min(700px,calc(100vw - 44px))}}
+.editor-panel,.editor-panel *{box-sizing:border-box}
+.editor-panel>*,#editor-main,#editor-fields,.ai-box,.publish-box,.field,.field-grid,
+.switch-row,.btn-row,.ai-row,.chips,.item-controls{max-width:100%;min-width:0}
+.editor-head>div{min-width:0}
+.editor-panel input,.editor-panel textarea,.editor-panel select{max-width:100%;min-width:0}
+.chip,.btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.editor-status,.field label,.field .hint,.editor-section,.ai-box p,
+.publish-box p,.publish-box li,.editor-head p{overflow-wrap:anywhere}
 .editor-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
 .editor-head h2{font-size:23px;margin:0}
 .editor-head p{margin:3px 0 0;color:var(--muted);font-size:13.5px}
@@ -296,8 +310,8 @@ footer a{font-weight:700}
 .editor-panel input:disabled{opacity:.45}
 .editor-panel textarea{resize:vertical;min-height:74px}
 .editor-panel input:focus,.editor-panel textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
-.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
-@media(max-width:560px){.field-grid{grid-template-columns:1fr}}
+.field-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px}
+@media(max-width:560px){.field-grid{grid-template-columns:minmax(0,1fr)}}
 .editor-section{margin:24px 0 12px;font-size:16px;font-weight:900}
 .editor-section span{color:var(--muted);font-weight:500;font-size:13px}
 .publish-box{border:1px solid var(--line);border-radius:18px;padding:16px;margin:22px 0 4px;background:var(--soft)}
@@ -347,11 +361,13 @@ footer a{font-weight:700}
 .switch input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .switch .track{display:none}
 @media(max-width:560px){
-  .editor-panel{padding:18px 16px calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .editor-panel{width:100vw;max-width:100vw;padding:18px 16px calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   .editor-foot{flex-wrap:wrap;margin:18px -16px -14px;padding:12px 16px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
-  .editor-foot .editor-status{flex:1 1 100%}
-  .editor-foot .btn{flex:1;justify-content:center}
-  .btn-row .btn{flex:1 1 42%;justify-content:center;text-align:center}
+  .editor-foot .editor-status{flex:1 1 100%;min-width:0}
+  .editor-foot .btn{flex:1 1 0;min-width:0;justify-content:center}
+  .btn-row .btn{flex:1 1 42%;min-width:0;justify-content:center;text-align:center}
+  .ai-row .btn{flex:none}
+  .chip{flex:0 1 auto;min-width:0;text-align:left}
 }
 @media print{.editor-overlay,#editor-toast{display:none!important}}
 
@@ -2126,19 +2142,33 @@ footer a{font-weight:700}
           var sha = data && (data.commit || data.sha || data.commitSha);
           setStatus("editor-status", "Published ✓ Committed to GitHub" + (sha ? " (" + String(sha).slice(0, 7) + ")" : "") + " — Cloudflare auto-deploying, live for everyone in ~60s.");
           toast("Published ✓ Live for everyone in ~60s");
-        } else if (res.status === 401 || res.status === 403){
+        } else if ((res.status === 401 || res.status === 403) &&
+                   !(data && (data.stage || data.github_status || data.githubStatus))){
+          /* A bare 401/403 is the passcode check. If the Worker names a
+             stage / GitHub status, it got past the passcode and failed
+             downstream — fall through and show that instead. */
           setOwnerPass(null);
           setStatus("editor-status", "Wrong passcode — nothing changed live, and the saved passcode was cleared. Saved locally; re-enter OWNER_PASS below and Publish again.", true);
           var pf = $("#editor-newpass");
           if (pf){ pf.scrollIntoView({ block: "center" }); pf.focus(); }
         } else {
-          var detail = (data && (data.error || data.message)) || text || ("HTTP " + res.status);
-          var hint = /invalid url scheme/i.test(String(detail))
+          var detail = String((data && (data.error || data.message)) || text || ("HTTP " + res.status)).slice(0, 300);
+          var stage = data && (data.stage || data.step);
+          var ghStatus = data && (data.github_status || data.githubStatus || data.github_http_status);
+          var workerDetail = data && (data.detail || data.details || data.github_error || data.upstream_error);
+          var extra = [];
+          if (stage) extra.push("stage: " + stage);
+          if (ghStatus) extra.push("GitHub HTTP " + ghStatus);
+          if (workerDetail && String(workerDetail) !== detail)
+            extra.push("detail: " + String(workerDetail).slice(0, 400));
+          var extraText = extra.length ? " [" + extra.join(" · ") + "]" : "";
+          var allText = detail + " " + (workerDetail || "");
+          var hint = /invalid url scheme/i.test(allText)
             ? " — a link or screenshot field holds a data:/blob:/javascript: value instead of https:// or an assets/ path. This version strips embedded screenshots automatically, so check the project live/code links, fix any that don't start with https://, and Publish again."
-            : (res.status === 413 || /too large|too big/i.test(String(detail)))
+            : (res.status === 413 || /too large|too big/i.test(allText))
             ? " — the content is too large; a screenshot is probably embedded as base64 instead of an assets/ path. Clear that screenshot field (the default is restored) and Publish again."
             : "";
-          setStatus("editor-status", "Publish failed (HTTP " + res.status + ": " + detail + ")" + hint +
+          setStatus("editor-status", "Publish failed (HTTP " + res.status + ": " + detail + ")" + extraText + hint +
             " Saved locally — retry, or Export content.json and commit it yourself.", true);
         }
         done();
