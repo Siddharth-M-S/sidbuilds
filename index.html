@@ -129,10 +129,9 @@ h1 .accent{color:var(--accent)}
 .headline .sep{color:var(--accent);font-weight:900}
 .lede{color:var(--muted);max-width:60ch;margin:0 auto 14px}
 .lede strong{color:var(--ink)}
-.exp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 6px}
+.exp-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin:0 0 6px}
 .exp-head h2{margin:0}
-.total-exp{font-family:"JetBrains Mono",monospace;font-size:12.5px;font-weight:700;color:var(--accent);
-  border:1px solid var(--line);background:var(--soft);padding:4px 12px;border-radius:999px;white-space:nowrap}
+.total-exp{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
 .pills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 24px;padding:0;list-style:none}
 .pills li{border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:5px 14px;
   font-size:13.5px;font-weight:700;transition:transform .18s,border-color .18s}
@@ -447,7 +446,7 @@ footer a{font-weight:700}
   <section id="experience">
     <div class="exp-head">
       <h2>Experience</h2>
-      <span class="total-exp" id="total-experience">2 yrs 1 mo total experience</span>
+      <span class="total-exp" id="total-experience">Total Experience &middot; 2+ Years</span>
     </div>
     <div class="rule" aria-hidden="true"></div>
     <p class="sub">Where I&rsquo;ve worked so far.</p>
@@ -1328,17 +1327,17 @@ footer a{font-weight:700}
     });
   }
   /* Total experience, counted from the Nov 2024 start at Renault Group.
-     Recomputed on every render, so it rolls forward month by month. */
+     Full years only ("2+ Years"), recomputed on every render from the
+     visitor's current date, so it flips to 3+ in Nov 2027, 4+ in
+     Nov 2028, and so on with no edit needed. */
   function updateTotalExperience(){
     var el = $("#total-experience"); if (!el) return;
     var start = new Date(2024, 10, 1), now = new Date();
-    var months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
-    if (now.getDate() < start.getDate()) months--;
-    if (months < 0) months = 0;
-    var years = Math.floor(months / 12), rest = months % 12, parts = [];
-    if (years) parts.push(years + (years === 1 ? " yr" : " yrs"));
-    if (rest || !years) parts.push(rest + " mo");
-    el.textContent = parts.join(" ") + " total experience";
+    var years = now.getFullYear() - start.getFullYear();
+    if (now.getMonth() < start.getMonth() ||
+        (now.getMonth() === start.getMonth() && now.getDate() < start.getDate())) years--;
+    if (years < 0) years = 0;
+    el.textContent = "Total Experience \u00B7 " + years + "+ " + (years === 1 ? "Year" : "Years");
   }
   function apply(c){
     var accent = $("h1 .accent"); if (accent) accent.textContent = c.name + ".";
