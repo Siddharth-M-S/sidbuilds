@@ -129,9 +129,6 @@ h1 .accent{color:var(--accent)}
 .headline .sep{color:var(--accent);font-weight:900}
 .lede{color:var(--muted);max-width:60ch;margin:0 auto 14px}
 .lede strong{color:var(--ink)}
-.exp-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin:0 0 6px}
-.exp-head h2{margin:0}
-.total-exp{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
 .pills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 24px;padding:0;list-style:none}
 .pills li{border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:5px 14px;
   font-size:13.5px;font-weight:700;transition:transform .18s,border-color .18s}
@@ -444,12 +441,9 @@ footer a{font-weight:700}
   </section>
 
   <section id="experience">
-    <div class="exp-head">
-      <h2>Experience</h2>
-      <span class="total-exp" id="total-experience">Total Experience &middot; 2+ Years</span>
-    </div>
+    <h2>Experience</h2>
     <div class="rule" aria-hidden="true"></div>
-    <p class="sub">Where I&rsquo;ve worked so far.</p>
+    <p class="sub" id="total-experience">Where I&rsquo;ve worked so far &middot; 2+ years total</p>
     <div class="job reveal">
       <div class="job-head">
         <h3>Engineer — Full Stack Developer, <span class="org">Renault Group</span></h3>
@@ -1327,7 +1321,7 @@ footer a{font-weight:700}
     });
   }
   /* Total experience, counted from the Nov 2024 start at Renault Group.
-     Full years only ("2+ Years"), recomputed on every render from the
+     Full years only ("2+ years total"), recomputed on every render from the
      visitor's current date, so it flips to 3+ in Nov 2027, 4+ in
      Nov 2028, and so on with no edit needed. */
   function updateTotalExperience(){
@@ -1337,7 +1331,7 @@ footer a{font-weight:700}
     if (now.getMonth() < start.getMonth() ||
         (now.getMonth() === start.getMonth() && now.getDate() < start.getDate())) years--;
     if (years < 0) years = 0;
-    el.textContent = "Total Experience \u00B7 " + years + "+ " + (years === 1 ? "Year" : "Years");
+    el.textContent = "Where I\u2019ve worked so far \u00B7 " + years + "+ " + (years === 1 ? "year" : "years") + " total";
   }
   function apply(c){
     var accent = $("h1 .accent"); if (accent) accent.textContent = c.name + ".";
